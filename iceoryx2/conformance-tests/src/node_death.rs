@@ -411,6 +411,8 @@ pub mod node_death {
             .service_builder(&service_name)
             .blackboard_creator::<u64>()
             .add_with_default::<u64>(0)
+            .add_with_default::<u32>(1)
+            .add_with_default::<u8>(2)
             .create()
             .unwrap();
         let bad_writer = bad_service.writer_builder().create().unwrap();
@@ -426,6 +428,12 @@ pub mod node_death {
             .unwrap();
         let reader = good_service.reader_builder().create().unwrap();
 
+        let first = bad_writer.entry::<u64>(&0).unwrap();
+        let second = bad_writer.entry::<u32>(&1).unwrap();
+        first.update_with_copy(41);
+        second.update_with_copy(13);
+        first.abandon();
+        second.abandon();
         bad_node.abandon();
         bad_writer.abandon();
         bad_service.abandon();
@@ -434,11 +442,17 @@ pub mod node_death {
 
         assert_that!(good_service.dynamic_config().number_of_readers(), eq 1);
         assert_that!(good_service.dynamic_config().number_of_writers(), eq 0);
-        assert_that!(*reader.entry::<u64>(&0).unwrap().get(), eq 0);
+        assert_that!(*reader.entry::<u64>(&0).unwrap().get(), eq 41);
+        assert_that!(*reader.entry::<u32>(&1).unwrap().get(), eq 13);
 
         let writer = good_service.writer_builder().create().unwrap();
         let entry_handle_mut = writer.entry::<u64>(&0).unwrap();
+        assert_that!(writer.entry::<u64>(&0), is_err);
         entry_handle_mut.update_with_copy(1);
+        writer.entry::<u32>(&1).unwrap().update_with_copy(14);
+        writer.entry::<u8>(&2).unwrap().update_with_copy(15);
+        assert_that!(*reader.entry::<u32>(&1).unwrap().get(), eq 14);
+        assert_that!(*reader.entry::<u8>(&2).unwrap().get(), eq 15);
 
         assert_that!(good_service.dynamic_config().number_of_readers(), eq 1);
         assert_that!(good_service.dynamic_config().number_of_writers(), eq 1);

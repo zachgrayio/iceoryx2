@@ -380,6 +380,23 @@ pub struct EntryHandleMut<
     _shared_state: Service::ArcThreadSafetyPolicy<WriterSharedState<Service, KeyType>>,
 }
 
+impl<
+    Service: service::Service,
+    KeyType: Send + Sync + Eq + Clone + Debug + 'static + Hash + ZeroCopySend,
+    ValueType: Copy + 'static,
+> Abandonable for EntryHandleMut<Service, KeyType, ValueType>
+{
+    unsafe fn abandon_in_place(mut this: NonNull<Self>) {
+        // Simulate process death without running the producer's destructor.
+        let this = unsafe { this.as_mut() };
+        unsafe {
+            Service::ArcThreadSafetyPolicy::abandon_in_place(NonNull::from_mut(
+                &mut this._shared_state,
+            ))
+        };
+    }
+}
+
 // Safe since the producer implements Send + Sync and shared_state ensures the lifetime of the
 // producer (struct fields are dropped in the same order as declared)
 unsafe impl<

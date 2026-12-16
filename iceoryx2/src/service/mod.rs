@@ -926,7 +926,19 @@ pub mod internal {
                         }
                     }
                     UniquePortId::Reader(ref _id) => {}
-                    UniquePortId::Writer(ref _id) => {}
+                    UniquePortId::Writer(ref id) => {
+                        // The dead writer still owns the only writer slot here. Recover
+                        // its entry producers before making that slot available again.
+                        if let Err(e) = unsafe {
+                            resource::blackboard::BlackboardResources::<S>::recover_dead_writer(
+                                &static_config,
+                                config,
+                            )
+                        } {
+                            debug!(from origin, "Failed to recover the entry producers of writer {id:?} [{e:?}].");
+                            return PortCleanupAction::SkipPort;
+                        }
+                    }
                 };
 
                 if let Err(e) = remove_port_tag::<S>(node_id, port_id.value(), config) {

@@ -135,8 +135,8 @@ impl UnrestrictedAtomicMgmt {
     /// # Safety
     ///
     ///   * store operations are not allowed after this method was called
-    ///   * [`UnrestrictedAtomicMgmt::__internal_acquire_producer()`] must have been
-    ///     successfully called before
+    ///   * The caller must own the producer or, during crash recovery, guarantee
+    ///     that no producer is alive and none can be acquired until this returns.
     pub unsafe fn __internal_release_producer(&self) {
         self.has_producer.store(
             true,
