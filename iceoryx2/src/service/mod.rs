@@ -938,6 +938,11 @@ pub mod internal {
                             debug!(from origin, "Failed to recover the entry producers of writer {id:?} [{e:?}].");
                             return PortCleanupAction::SkipPort;
                         }
+                        // A Blackboard writer has no independent named resources.
+                        // Its entry handles can outlive the Writer, so deregistration
+                        // must not depend on a Writer-scoped port tag. Any leftover
+                        // tags from older writers are swept by node cleanup.
+                        return PortCleanupAction::RemovePort;
                     }
                 };
 

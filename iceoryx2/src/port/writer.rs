@@ -42,7 +42,6 @@
 
 use crate::constants::MAX_BLACKBOARD_KEY_SIZE;
 use crate::identifiers::UniqueWriterId;
-use crate::port::port_lifetime_tag::PortLifetimeTag;
 use crate::port::port_name::PortName;
 use crate::prelude::EventId;
 use crate::service::dynamic_config::blackboard::WriterDetails;
@@ -151,13 +150,6 @@ pub struct Writer<
 > {
     shared_state: Service::ArcThreadSafetyPolicy<WriterSharedState<Service, KeyType>>,
     writer_details: &'static WriterDetails,
-    // IMPORTANT!
-    // Fields of a rust struct are dropped in declaration order. Since this tag is our marker that the
-    // port exists and might require cleanup after a crash, the tag must be defined last member of
-    // the struct.
-    // Otherwise the process might crash during cleanup, has already removed the tag but other resources
-    // are still existing. This would make a cleanup from another process impossible.
-    lifetime_tag: PortLifetimeTag<Service>,
 }
 
 impl<
@@ -172,7 +164,6 @@ impl<
                 &mut this.shared_state,
             ))
         };
-        unsafe { Abandonable::abandon_in_place(NonNull::from_mut(&mut this.lifetime_tag)) };
     }
 }
 
@@ -190,16 +181,10 @@ impl<
         let writer_id = fail!(from origin,
             when UniqueWriterId::new::<Service>(config.port_name, service.shared_node().id_generator()),
             with WriterCreateError::UnableToGenerateUniqueWriterId, "{msg} since the UniqueWriterId could not be generated.");
-        // !MUST! be the first thing that is created when a new port is instantiated otherwise the
-        // port resources might leak if this process is killed in between.
-        let lifetime_tag = PortLifetimeTag::new(
-            origin,
-            msg,
-            writer_id.0.value(),
-            service.shared_node(),
-            WriterCreateError::UnableToCreatePortTag,
-        )?;
-
+        // Writers own no named connections or data segments. The service tag
+        // and dynamic registration cover all their resources, including entry
+        // producers that can outlive the Writer itself. A separate tag on the
+        // Writer would disappear before those producers are released.
         let shared_state = Service::ArcThreadSafetyPolicy::new(WriterSharedState {
             service_state: service.clone(),
             dynamic_writer_handle: UnsafeCell::new(None),
@@ -240,7 +225,6 @@ impl<
         Ok(Self {
             shared_state,
             writer_details: unsafe { &*details },
-            lifetime_tag,
         })
     }
 

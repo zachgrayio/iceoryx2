@@ -403,6 +403,17 @@ pub mod node_death {
     pub fn opened_blackboard_can_be_accessed_after_creator_node_crash<
         S: iceoryx2::service::Service,
     >() {
+        verify_blackboard_writer_recovery::<S>(false);
+    }
+
+    #[conformance_test]
+    pub fn blackboard_entry_outliving_writer_is_recovered_after_crash<
+        S: iceoryx2::service::Service,
+    >() {
+        verify_blackboard_writer_recovery::<S>(true);
+    }
+
+    fn verify_blackboard_writer_recovery<S: iceoryx2::service::Service>(drop_writer: bool) {
         let test = Test::<S>::new();
         let service_name = generate_service_name();
 
@@ -430,12 +441,17 @@ pub mod node_death {
 
         let first = bad_writer.entry::<u64>(&0).unwrap();
         let second = bad_writer.entry::<u32>(&1).unwrap();
+        if drop_writer {
+            drop(bad_writer);
+        } else {
+            bad_writer.abandon();
+        }
+        assert_that!(good_service.dynamic_config().number_of_writers(), eq 1);
         first.update_with_copy(41);
         second.update_with_copy(13);
         first.abandon();
         second.abandon();
         bad_node.abandon();
-        bad_writer.abandon();
         bad_service.abandon();
 
         assert_that!(good_node.try_cleanup_dead_nodes(), eq CleanupState { cleanups: 1, failed_cleanups: 0});
