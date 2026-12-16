@@ -91,6 +91,31 @@ pub mod node {
     }
 
     #[conformance_test]
+    pub fn stale_cleanup_observation_cannot_remove_a_live_node<S: Service>() {
+        let test = Test::<S>::new();
+        let node = NodeBuilder::new()
+            .config(test.config())
+            .create::<S>()
+            .unwrap();
+        let mut details = None;
+        Node::<S>::list(test.config(), |state| {
+            if let NodeState::Alive(view) = state {
+                details = view.details().clone();
+            }
+            CallbackProgression::Continue
+        })
+        .unwrap();
+
+        // Simulate a stale DeadNodeView with a monitor that is now alive.
+        let result = iceoryx2::node::DeadNodeView::<S>::__internal_try_remove_stale_resources(
+            *node.id(),
+            details.unwrap(),
+        );
+        assert_that!(result, is_err);
+        assert_node_presence::<S>(&VecDeque::from([Details::from_node(&node)]), test.config());
+    }
+
+    #[conformance_test]
     pub fn node_without_name_can_be_created<S: Service>() {
         let test = Test::<S>::new();
         let sut = NodeBuilder::new()

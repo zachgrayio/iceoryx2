@@ -505,11 +505,6 @@ impl ProcessGuardBuilder {
                                       with ProcessGuardCreateError::FailedToAcquireUniqueProcessId,
                                       "{msg} since the unique process id could not be acquired.");
 
-        fail!(from origin,
-              when context_file.write_val(&unique_process_id.value()),
-              with ProcessGuardCreateError::FailedToWriteUniqueProcessIdIntoContextFile,
-              "{msg} since the unique process could not be written to the owner file.");
-
         match unsafe { state_file.try_lock(LockType::Write) } {
             Ok(Some(lock)) => {
                 // SAFE: lock is bound to the lifetime of the state_file
@@ -532,6 +527,14 @@ impl ProcessGuardBuilder {
                         "{} since an unknown failure occurred while locking the file ({:?}).", msg, v);
             }
         }
+
+        // Some platforms expose the context file before INIT_PERMISSION
+        // takes effect. A readable process ID must never precede the lock:
+        // a concurrent monitor could otherwise classify us as dead.
+        fail!(from origin,
+              when context_file.write_val(&unique_process_id.value()),
+              with ProcessGuardCreateError::FailedToWriteUniqueProcessIdIntoContextFile,
+              "{msg} since the unique process could not be written to the owner file.");
 
         if let Err(e) = owner_lock_file.set_permission(self.guard_permissions) {
             fail!(from origin, with ProcessGuardCreateError::UnknownError(0),
