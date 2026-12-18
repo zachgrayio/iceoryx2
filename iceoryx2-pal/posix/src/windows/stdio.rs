@@ -24,16 +24,18 @@ use crate::win32call;
 use super::win32_handle_translator::HandleTranslator;
 
 pub unsafe fn remove(pathname: *const c_char) -> int {
+    // Like stat(), resolve emulated sockets first. They have no file whose
+    // ACL can be changed, so chmod would report ERROR_FILE_NOT_FOUND.
+    if HandleTranslator::get_instance().remove_uds(pathname) {
+        return 0;
+    }
+
     unsafe { crate::posix::chmod(pathname, 0o777) };
 
     let (has_deleted, _) = unsafe {
         win32call! { DeleteFileA(pathname as *const u8), ignore ERROR_FILE_NOT_FOUND, ERROR_ACCESS_DENIED }
     };
     if has_deleted == FALSE {
-        if HandleTranslator::get_instance().remove_uds(pathname) {
-            return 0;
-        }
-
         return -1;
     }
 
