@@ -82,9 +82,9 @@ impl<const N: usize> Entries<N> {
         let aba_counter = &self.aba_counters[index];
         let storage = &self.storages[index];
 
-        let current = aba_counter.load(Ordering::Acquire);
         let mut result;
         loop {
+            let current = aba_counter.load(Ordering::Acquire);
             if current == UNINITIALIZED_ENTRY {
                 return None;
             }
@@ -178,12 +178,15 @@ impl PortToUdsNameMap {
     }
 
     fn get_port(&self, name: &[u8]) -> u16 {
+        if name.len() > PATH_LENGTH {
+            return 0;
+        }
         let name = normalized_name(name);
         for i in 0..self.uds_names.len() {
             match self.uds_names.get(i) {
                 Some(entry_name) => {
                     let pos = entry_name.iter().position(|c| *c == 0).unwrap_or(0);
-                    if pos == 0 || pos > name.len() {
+                    if pos == 0 || name.get(pos) != Some(&0) {
                         continue;
                     }
 
@@ -232,9 +235,13 @@ impl Drop for PortToUds {
 
 impl PortToUds {
     pub fn new() -> Option<Self> {
+        Self::open(SHM_SEGMENT_NAME)
+    }
+
+    fn open(segment: &CStr) -> Option<Self> {
         let handle: HANDLE = 0;
         let (shm_handle, last_error) = unsafe {
-            win32call! { CreateFileMappingA(handle, core::ptr::null::<SECURITY_ATTRIBUTES>(), PAGE_READWRITE | SEC_RESERVE, 0, SHM_SIZE as _, SHM_SEGMENT_NAME.as_ptr() as *const u8), ignore ERROR_ALREADY_EXISTS}
+            win32call! { CreateFileMappingA(handle, core::ptr::null::<SECURITY_ATTRIBUTES>(), PAGE_READWRITE | SEC_RESERVE, 0, SHM_SIZE as _, segment.as_ptr() as *const u8), ignore ERROR_ALREADY_EXISTS}
         };
 
         if shm_handle == 0 {
@@ -356,9 +363,29 @@ mod tests {
 
     use super::PortToUds;
 
+    // Tests use fixed ports. Never register these in the live system map.
+    fn isolated_map() -> PortToUds {
+        let name = alloc::ffi::CString::new(format!(
+            "iox2_test_uds_{}_{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ))
+        .unwrap();
+        PortToUds::open(&name).unwrap()
+    }
+
+    #[test]
+    fn removing_a_longer_path_does_not_unregister_a_socket() {
+        let sut = isolated_map();
+        sut.set(17413, b"/some/registered.uds");
+        assert!(!sut.remove(b"/some/registered.uds.lock"));
+        assert!(sut.remove(b"/some/REGISTERED.uds"));
+        assert!(!sut.contains(b"/some/registered.uds"));
+    }
+
     #[test]
     fn win32_udp_port_to_uds_name_set_and_get_works() {
-        let sut = PortToUds::new().unwrap();
+        let sut = isolated_map();
 
         assert!(!sut.contains(b"hello world"));
         sut.set(12345, b"hello world");
@@ -379,14 +406,14 @@ mod tests {
 
     #[test]
     fn win32_udp_port_to_uds_name_set_and_get_works_with_multiple_instances() {
-        let sut = PortToUds::new().unwrap();
+        let sut = isolated_map();
 
         sut.set(12345, b"hello world");
         sut.set(54321, b"some other test");
         sut.set(819, b"fuuu");
         sut.set(331, b"i am a prime");
 
-        let sut2 = PortToUds::new().unwrap();
+        let sut2 = isolated_map();
 
         sut2.set(123, b"all glory");
         sut2.set(456, b"to the one and only");
@@ -416,7 +443,7 @@ mod tests {
 
     #[test]
     fn win32_udp_port_to_uds_list_contents_works() {
-        let sut = PortToUds::new().unwrap();
+        let sut = isolated_map();
 
         sut.set(12345, b"/some/uds_1");
         sut.set(12346, b"/some/uds_2.socket");
