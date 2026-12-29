@@ -241,6 +241,45 @@ pub unsafe extern "C" fn iox2_service_does_exist(
     }
 }
 
+/// Like iox2_service_does_exist, but also exposes whether dynamic_details
+/// was present. A static config alone does not imply a live service.
+///
+/// # Safety
+/// Name and config must be valid for the call. Both outputs must be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn iox2_service_availability(
+    service_type: iox2_service_type_e,
+    service_name: iox2_service_name_ptr,
+    config: iox2_config_ptr,
+    messaging_pattern: iox2_messaging_pattern_e,
+    exists: *mut bool,
+    dynamic: *mut bool,
+) -> c_int {
+    debug_assert!(!service_name.is_null());
+    debug_assert!(!config.is_null());
+    debug_assert!(!exists.is_null());
+    debug_assert!(!dynamic.is_null());
+    unsafe {
+        let name = &*service_name;
+        let config = &*config;
+        let pattern = messaging_pattern.into();
+        let details = match service_type {
+            iox2_service_type_e::IPC => IpcService::details(name, config, pattern)
+                .map(|info| info.map(|d| d.dynamic_details.is_some())),
+            iox2_service_type_e::LOCAL => LocalService::details(name, config, pattern)
+                .map(|info| info.map(|d| d.dynamic_details.is_some())),
+        };
+        match details {
+            Ok(value) => {
+                exists.write(value.is_some());
+                dynamic.write(value.unwrap_or(false));
+                IOX2_OK
+            }
+            Err(e) => e.into_c_int(),
+        }
+    }
+}
+
 /// Acquires the service details of a specified service. If the service exists `service_details` will contain
 /// the requested information, otherwise it is NULL. On error it returns `iox2_service_details_error_e`, on
 /// success `IOX2_OK`.
